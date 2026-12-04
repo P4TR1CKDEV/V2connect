@@ -1,0 +1,36 @@
+# Go build artifacts
+core/build/
+*.dll
+*.so
+*.dylib
+*.exe
+*.a
+*.h
+!core/ffi/v2core_exports.h
+
+# Flutter / Dart
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/build/
+app/windows/flutter/ephemeral/
+app/linux/flutter/ephemeral/
+app/android/.gradle/
+app/android/local.properties
+
+# Binaries fetched or packaged by scripts
+assets/bin/
+third_party/wintun/
+dist/
+*.apk
+*.syso
+scripts/packager/payload.zip
+app/android/app/src/main/jniLibs/
+
+# IDE & OS
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

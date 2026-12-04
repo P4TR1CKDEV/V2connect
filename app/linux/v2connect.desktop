@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=V2connect
+Comment=Native Multi-Protocol VPN & Custom-Payload Tunneling Client
+Exec=v2connect %f
+Icon=v2connect
+Terminal=false
+Type=Application
+Categories=Network;VPN;
+MimeType=application/x-v2connect-config;
+StartupNotify=true
