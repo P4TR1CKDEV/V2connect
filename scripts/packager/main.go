@@ -34,7 +34,10 @@ func main() {
 	targetExe := filepath.Join(runtimeDir, "v2connect.exe")
 
 	if _, err := os.Stat(marker); err != nil {
+		// Remove any partial/failed previous extraction cleanly before unpacking.
+		_ = os.RemoveAll(runtimeDir)
 		if err := extractBundle(embeddedBundle, runtimeDir); err != nil {
+			_ = os.RemoveAll(runtimeDir)
 			showError("Failed to unpack V2connect runtime: " + err.Error())
 			os.Exit(1)
 		}
@@ -60,12 +63,18 @@ func extractBundle(data []byte, destDir string) error {
 	}
 	cleanDest := filepath.Clean(destDir) + string(os.PathSeparator)
 	for _, f := range zr.File {
-		rel := filepath.Clean(f.Name)
+		// Normalize Windows backslash ZIP entries (e.g. from Compress-Archive) to forward slashes.
+		norm := strings.ReplaceAll(f.Name, "\\", "/")
+		isDir := f.FileInfo().IsDir() || strings.HasSuffix(norm, "/")
+		rel := filepath.Clean(filepath.FromSlash(strings.TrimSuffix(norm, "/")))
+		if rel == "." || rel == "" {
+			continue
+		}
 		outPath := filepath.Join(destDir, rel)
 		if !strings.HasPrefix(outPath, cleanDest) && outPath != filepath.Clean(destDir) {
 			return fmt.Errorf("unsafe path in bundle: %s", f.Name)
 		}
-		if f.FileInfo().IsDir() {
+		if isDir {
 			if err := os.MkdirAll(outPath, 0o755); err != nil {
 				return err
 			}

@@ -27,7 +27,17 @@ try {
 Write-Host "[2/4] Compressing Release runtime into embedded bundle..." -ForegroundColor Cyan
 $PayloadZip = Join-Path $PackagerDir "payload.zip"
 if (Test-Path $PayloadZip) { Remove-Item $PayloadZip -Force }
-Compress-Archive -Path (Join-Path $ReleaseDir "*") -DestinationPath $PayloadZip -CompressionLevel Optimal
+python -c "
+import os, zipfile, sys
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    for root, _, files in os.walk(src):
+        for fn in files:
+            full = os.path.join(root, fn)
+            rel = os.path.relpath(full, src).replace(os.sep, '/')
+            zf.write(full, rel)
+" $ReleaseDir $PayloadZip
+if ($LASTEXITCODE -ne 0) { throw "payload.zip creation failed" }
 
 Write-Host "[3/4] Embedding purple V2connect icon resource..." -ForegroundColor Cyan
 Push-Location $PackagerDir
