@@ -1,35 +1,44 @@
 # V2connect
 
-Native, zero-web cross-platform multi-protocol tunneling client inspired by NetMod with NPV/DarkTunnel-grade startup speed.
+A 100% native, zero-web cross-platform multi-protocol tunneling & custom-payload VPN client inspired by NetMod PC with NPV/DarkTunnel-grade startup speed.
 
-## Architecture
+## Features
 
-- **`core/` (`v2core`)** — Single unified Go engine compiled to `v2core.dll` (Windows), `libv2core.so` (Linux & Android).
-  - Native in-memory local HTTP + SOCKS5 proxy, Windows WinINET System Proxy manager, NetMod HTTP Payload Injector & Response Replacer, and `.vc` encrypted config engine (`ChaCha20-Poly1305` + `Argon2id` + `Ed25519` + HWID & expiry locks).
-  - Optimistic <200 ms startup with non-blocking async connectivity verification.
-- **`app/` (`v2connect`)** — Native AOT Flutter desktop & mobile UI communicating directly with `v2core` over `dart:ffi` (zero WebView, zero local HTTP IPC).
+- **Unified Native Go Core (`v2core`)** — Embedded `sing-box` (`VLESS`, `VMess`, `Trojan`, `Shadowsocks / SS-2022`, `Hysteria2`, `WireGuard`, `SOCKS`, `Raw JSON`) + pure-Go `SSH` (Direct / TLS-SNI / uTLS / WebSocket / HTTP Proxy + NetMod Payload Macros & HTTP Response Replacer), `DNSTT` (SlowDNS), and `UDP Custom`.
+- **Encrypted `.vc` Config Files** — `XChaCha20-Poly1305` + `Argon2id` + `Ed25519` signatures with optional password, expiry, HWID lock, partial SNI/Auth locks, QR sharing, and Windows `.vc` file association.
+- **Native AOT Flutter UI (`dart:ffi`)** — Borderless vertical NetMod-style desktop shell (`400×700`), electric purple dark/light themes, animated radar Ping button, live dual-line speed sparkline & session timer, streaming `sing-box` + handshake logs, Host Checker, Host to IP, IP Geo Lookup, Payload Generator & saved presets, Subscriptions, and Per-App Split Tunneling.
+- **Windows-Only Wi-Fi Hotspot + Proxy Sharing** — Native Windows Mobile Hotspot control (zero UAC) with automatic LAN proxy binding (`0.0.0.0`), Wi-Fi QR code, and one-click Windows Firewall rule.
+- **Notifications & Reliability** — System Tray, single-instance lock + live `.vc` open, auto-reconnect & network-change watchdog, proxy crash/reboot recovery, connection event notifications (Connected / Reconnecting / Disconnected), and permanent live data-usage notification while connected (Windows floating banner + Android foreground service).
 
-## Quick Build & Test (Windows)
+## Building from Source
 
-### 1. Build Unified Go Core (`v2core.dll` + `v2core-cli.exe`)
+### Windows (Single-File All-in-One `dist/V2connect.exe`)
 ```powershell
+.\scripts\fetch_wintun.ps1
 .\scripts\build_core_windows.ps1
+.\scripts\build_single_exe.ps1
 ```
 
-### 2. Run Flutter Widget & Live `dart:ffi` Integration Tests
+### Android (`dist/V2connect.apk`)
+Requires Android SDK + NDK (`scripts/build_android.ps1` compiles `arm64-v8a` & `armeabi-v7a` `libv2core.so` and builds the release APK):
 ```powershell
-cd app
+.\scripts\build_android.ps1
+```
+
+### Linux (`dist/V2connect-linux-x64.tar.gz`)
+Run on a Linux host (or WSL2):
+```bash
+chmod +x ./scripts/build_linux.sh
+./scripts/build_linux.sh
+```
+
+## Testing
+```powershell
+# Go core unit & E2E tests
+cd core
+go test -tags "with_gvisor,with_quic,with_wireguard,with_utls" ./...
+
+# Flutter widget & live dart:ffi bridge tests
+cd ..\app
 flutter test
-```
-
-### 3. Build & Run Native Windows Desktop App
-Requires **Visual Studio 2022 Build Tools** with the **Desktop development with C++** workload:
-```powershell
-# Run in an Administrator PowerShell if not yet installed:
-winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --accept-source-agreements --accept-package-agreements --override "--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-Then build and launch:
-```powershell
-cd app
-flutter run -d windows
 ```

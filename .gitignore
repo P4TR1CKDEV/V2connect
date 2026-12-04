@@ -32,5 +32,6 @@ app/android/app/src/main/jniLibs/
 .vscode/
 .idea/
 *.log
+*.db
 .DS_Store
 Thumbs.db
