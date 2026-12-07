@@ -16,6 +16,7 @@ class WindowControls {
     required Future<void> Function() onToggleConnect,
     required Future<void> Function() onQuit,
     Future<void> Function(String path)? onOpenVCFile,
+    void Function(Map<String, dynamic> info)? onAndroidNetworkChanged,
   }) {
     if (Platform.isWindows) {
       _channel.setMethodCallHandler((call) async {
@@ -45,6 +46,12 @@ class WindowControls {
             final path = call.arguments as String?;
             if (path != null && path.isNotEmpty && onOpenVCFile != null) {
               await onOpenVCFile(path);
+            }
+            break;
+          case 'networkChanged':
+            if (call.arguments is Map && onAndroidNetworkChanged != null) {
+              final map = Map<String, dynamic>.from(call.arguments as Map);
+              onAndroidNetworkChanged(map);
             }
             break;
         }
@@ -207,14 +214,28 @@ class WindowControls {
     }
   }
 
-  /// Android-only: queries the phone's real Hotspot / Wi-Fi IPv4 address for proxy tethering.
+  /// Android-only: queries the phone's real Access Point / Hotspot IPv4 address for proxy tethering.
   static Future<String> getAndroidShareIP() async {
     if (!Platform.isAndroid) return '';
     try {
       final ip = await _androidChannel.invokeMethod<String>('getDeviceIPv4');
-      if (ip != null && ip.trim().isNotEmpty) return ip.trim();
+      if (ip != null && ip.trim().isNotEmpty && ip.trim() != '0.0.0.0') {
+        return ip.trim();
+      }
     } catch (_) {}
     return '192.168.43.1';
+  }
+
+  /// Android-only: queries active Wi-Fi / Mobile Data connection state, IPv4, and Access Point IP.
+  static Future<Map<String, dynamic>?> getAndroidNetworkInfo() async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final res = await _androidChannel.invokeMethod<dynamic>('getActiveNetworkInfo');
+      if (res is Map) {
+        return Map<String, dynamic>.from(res);
+      }
+    } catch (_) {}
+    return null;
   }
 
   static Future<void> close() async {

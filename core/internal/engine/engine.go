@@ -215,9 +215,16 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 			return err
 		}
 		if runtime.GOOS == "windows" {
-			e.logger.Info("SYSPROXY", "Windows System Proxy enabled -> %s", httpListen)
+			displayAddr := httpListen
+			if strings.HasPrefix(displayAddr, "0.0.0.0:") {
+				ips := tools.LocalIPv4Addresses()
+				if len(ips) > 0 {
+					displayAddr = ips[0] + displayAddr[len("0.0.0.0"):]
+				}
+			}
+			e.logger.Info("SYSPROXY", "Windows System Proxy enabled -> %s", displayAddr)
 		} else if runtime.GOOS == "android" {
-			e.logger.Info("VPN", "Android VPN active -> %s", httpListen)
+			e.logger.Info("VPN", "Android VPN active (port %d)", settings.HTTPPort)
 		}
 	}
 

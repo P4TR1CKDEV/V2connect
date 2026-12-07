@@ -59,6 +59,8 @@ class AppController extends ChangeNotifier {
   bool startWithWindows = false;
   bool isElevated = false;
   String androidShareIP = '192.168.43.1';
+  String _lastNetworkStateKey = '';
+  int _desktopNetPollTick = 0;
 
   int selectedProfileIndex = -1;
   Timer? _pollTimer;
@@ -107,8 +109,20 @@ class AppController extends ChangeNotifier {
           isElevated = v;
           notifyListeners();
         }));
+        if (localIPs.isEmpty) {
+          _lastNetworkStateKey = 'OFFLINE';
+          appendLocalLog('WARN', 'NET', 'Disconnected from Network');
+        } else {
+          _lastNetworkStateKey = localIPs.join(',');
+        }
       } else if (Platform.isAndroid) {
-        unawaited(refreshAndroidShareIP());
+        unawaited(WindowControls.getAndroidNetworkInfo().then((info) {
+          if (info != null) {
+            handleAndroidNetworkUpdate(info);
+          } else {
+            unawaited(refreshAndroidShareIP());
+          }
+        }));
       }
       _startPolling();
       _syncTray(force: true);
@@ -328,6 +342,13 @@ class AppController extends ChangeNotifier {
             logs.removeRange(0, logs.length - 1000);
           }
           _lastLogSeq = fresh.last.seq;
+        }
+        if (Platform.isWindows) {
+          _desktopNetPollTick++;
+          if (_desktopNetPollTick >= 6) {
+            _desktopNetPollTick = 0;
+            _checkDesktopNetworkChange(b);
+          }
         }
         _syncTray();
         _syncNotifications();
@@ -751,7 +772,75 @@ class AppController extends ChangeNotifier {
         socksPort: settings.socksPort,
       );
 
-  /// Android-only: refreshes the phone's sharing IPv4 (Hotspot / Wi-Fi).
+  void appendLocalLog(String level, String tag, String message) {
+    final now = DateTime.now();
+    final ts =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}.000';
+    logs.add(CoreLogEntry(
+      seq: _lastLogSeq,
+      timestamp: ts,
+      level: level,
+      tag: tag,
+      message: message,
+    ));
+    if (logs.length > 1000) {
+      logs.removeRange(0, logs.length - 1000);
+    }
+    notifyListeners();
+  }
+
+  void _checkDesktopNetworkChange(V2CoreBridge b) {
+    try {
+      final ips = b.getLocalIPs();
+      localIPs = ips;
+      if (ips.isEmpty) {
+        if (_lastNetworkStateKey != 'OFFLINE') {
+          _lastNetworkStateKey = 'OFFLINE';
+          appendLocalLog('WARN', 'NET', 'Disconnected from Network');
+        }
+      } else {
+        final key = ips.join(',');
+        if (key != _lastNetworkStateKey) {
+          _lastNetworkStateKey = key;
+          appendLocalLog('INFO', 'NET', 'Network IP: ${ips.first}');
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Android-only: handles startup & live Wi-Fi / Mobile Data changes pushed by Kotlin NetworkCallback.
+  void handleAndroidNetworkUpdate(Map<String, dynamic> info) {
+    final apIp = (info['apIp'] ?? '').toString().trim();
+    if (apIp.isNotEmpty && apIp != '0.0.0.0') {
+      androidShareIP = apIp;
+    }
+
+    final connected = (info['connected'] ?? false) as bool;
+    final type = (info['type'] ?? 'Network').toString();
+    final ip = (info['ip'] ?? '').toString().trim();
+
+    if (!connected) {
+      if (_lastNetworkStateKey != 'OFFLINE') {
+        _lastNetworkStateKey = 'OFFLINE';
+        appendLocalLog('WARN', 'NET', 'Disconnected from Network');
+      }
+      return;
+    }
+
+    final key = '$type|$ip';
+    if (key != _lastNetworkStateKey) {
+      _lastNetworkStateKey = key;
+      if (ip.isNotEmpty) {
+        appendLocalLog('INFO', 'NET', '$type IP: $ip');
+      } else {
+        appendLocalLog('INFO', 'NET', '$type connected');
+      }
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// Android-only: refreshes the phone's sharing IPv4 (Access Point / Hotspot).
   Future<void> refreshAndroidShareIP() async {
     if (!Platform.isAndroid) return;
     final ip = await WindowControls.getAndroidShareIP();

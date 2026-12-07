@@ -109,6 +109,7 @@ class _V2ConnectShellState extends State<V2ConnectShell> {
     WindowControls.setTrayCallbacks(
       onToggleConnect: _handlePlayFab,
       onQuit: _quitApp,
+      onAndroidNetworkChanged: widget.controller.handleAndroidNetworkUpdate,
       onOpenVCFile: (path) async {
         try {
           final added = await widget.controller.importVCFileFromPath(path);

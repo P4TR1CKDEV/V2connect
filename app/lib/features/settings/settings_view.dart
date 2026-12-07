@@ -274,8 +274,8 @@ class _SettingsViewState extends State<SettingsView> {
                         title: const Text('LAN / Wi-Fi Proxy Share', style: TextStyle(fontSize: 13)),
                         subtitle: Text(
                           c.isLanShareEnabled
-                              ? '0.0.0.0 (HTTP ${c.settings.httpPort} / SOCKS ${c.settings.socksPort})'
-                              : '127.0.0.1 localhost only',
+                              ? '${c.hotspot.active ? c.hotspot.gatewayIP : (c.localIPs.isNotEmpty ? c.localIPs.first : "192.168.137.1")}:${c.settings.httpPort} (HTTP) • :${c.settings.socksPort} (SOCKS)'
+                              : 'Localhost only (127.0.0.1)',
                           style: const TextStyle(fontSize: 11),
                         ),
                         value: c.isLanShareEnabled,

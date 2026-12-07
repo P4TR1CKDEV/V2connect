@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -31,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private var pendingVpnProfile: String = "Tunnel"
     private var pendingVpnHttpPort: Int = 10809
     private var pendingPickResult: MethodChannel.Result? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,18 +106,205 @@ class MainActivity : FlutterActivity() {
                     startActivityForResult(pick, REQ_PICK_VC)
                 }
                 "getDeviceIPv4" -> {
-                    result.success(detectShareIPv4())
+                    result.success(detectAccessPointIPv4())
+                }
+                "getActiveNetworkInfo" -> {
+                    result.success(queryActiveNetworkInfo())
                 }
                 else -> result.notImplemented()
             }
         }
 
+        registerNetworkMonitor()
         handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        unregisterNetworkMonitor()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
+    }
+
+    private fun registerNetworkMonitor() {
+        unregisterNetworkMonitor()
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    notifyNetworkState()
+                }
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    notifyNetworkState()
+                }
+                override fun onLost(network: Network) {
+                    notifyNetworkState()
+                }
+            }
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        try {
+            val cb = networkCallback ?: return
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            cm.unregisterNetworkCallback(cb)
+        } catch (_: Exception) {
+        } finally {
+            networkCallback = null
+        }
+    }
+
+    private fun notifyNetworkState() {
+        val info = queryActiveNetworkInfo()
+        runOnUiThread {
+            methodChannel?.invokeMethod("networkChanged", info)
+        }
+    }
+
+    private fun queryActiveNetworkInfo(): Map<String, Any> {
+        var connected = false
+        var typeName = "None"
+        var ipAddr = ""
+
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            // Pick the active non-VPN Wi-Fi / Mobile Data / Ethernet network
+            val candidates = mutableListOf<Network>()
+            cm.activeNetwork?.let { candidates.add(it) }
+            for (n in cm.allNetworks) {
+                if (!candidates.contains(n)) candidates.add(n)
+            }
+
+            for (net in candidates) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                val t = when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile Data"
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                    else -> continue
+                }
+                val lp = cm.getLinkProperties(net)
+                var ipv4 = ""
+                if (lp != null) {
+                    for (la in lp.linkAddresses) {
+                        val a = la.address
+                        if (a is Inet4Address && !a.isLoopbackAddress) {
+                            val s = a.hostAddress ?: continue
+                            if (!s.startsWith("10.200.200.") && !s.startsWith("169.254.") && s != "0.0.0.0") {
+                                ipv4 = s
+                                break
+                            }
+                        }
+                    }
+                }
+                connected = true
+                typeName = t
+                ipAddr = ipv4
+                break
+            }
+        } catch (_: Exception) {
+        }
+
+        return mapOf(
+            "connected" to connected,
+            "type" to typeName,
+            "ip" to ipAddr,
+            "apIp" to detectAccessPointIPv4()
+        )
+    }
+
+    /**
+     * Detects the real Access Point / Hotspot / Tethering IPv4 address (just like HTTP Custom),
+     * never returning 0.0.0.0 or the cellular carrier IP.
+     */
+    private fun detectAccessPointIPv4(): String {
+        var apIp: String? = null
+        var wifiLanIp: String? = null
+
+        // 1. Check real Hotspot / Access Point / USB-tethering interfaces first
+        try {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val name = nif.name.lowercase()
+                if (name.startsWith("tun") || name.startsWith("dummy") ||
+                    name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("v4-rmnet")
+                ) {
+                    continue
+                }
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip == "0.0.0.0" || ip.startsWith("10.200.200.") || ip.startsWith("169.254.")) {
+                            continue
+                        }
+                        val isHotspotIface = name.startsWith("ap") ||
+                            name.startsWith("swlan") ||
+                            name.startsWith("softap") ||
+                            name.startsWith("p2p") ||
+                            name.startsWith("rndis") ||
+                            name.startsWith("usb") ||
+                            name.startsWith("bt-pan") ||
+                            name == "wlan1" || name == "wlan2"
+                        val isHotspotSubnet = ip.startsWith("192.168.43.") ||
+                            ip.startsWith("192.168.49.") ||
+                            ip.startsWith("192.168.137.") ||
+                            ip.startsWith("192.168.225.") ||
+                            ip.startsWith("192.168.179.") ||
+                            ip.startsWith("172.20.10.")
+
+                        if (isHotspotIface || isHotspotSubnet) {
+                            apIp = ip
+                        } else if (name.startsWith("wlan") && wifiLanIp == null) {
+                            wifiLanIp = ip
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (!apIp.isNullOrEmpty()) return apIp
+
+        // 2. If connected to a Wi-Fi router (sharing over Wi-Fi), use Wi-Fi LAN IP (never cellular!)
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            for (net in cm.allNetworks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+                val lp = cm.getLinkProperties(net) ?: continue
+                for (la in lp.linkAddresses) {
+                    val addr = la.address
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip != "0.0.0.0" && !ip.startsWith("10.200.200.") && !ip.startsWith("169.254.")) {
+                            wifiLanIp = ip
+                            break
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (!wifiLanIp.isNullOrEmpty()) return wifiLanIp
+
+        // 3. Default Android Mobile Hotspot Access Point gateway IP
+        return "192.168.43.1"
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -146,64 +338,6 @@ class MainActivity : FlutterActivity() {
             pendingPickResult?.success(path)
             pendingPickResult = null
         }
-    }
-
-    private fun detectShareIPv4(): String {
-        var hotspotIp: String? = null
-        var wlanIp: String? = null
-        var fallbackIp: String? = null
-
-        // 1. Inspect network interfaces (catches Android Hotspot ap0/swlan0/wlan1/rndis0)
-        try {
-            val ifaces = NetworkInterface.getNetworkInterfaces()
-            while (ifaces != null && ifaces.hasMoreElements()) {
-                val nif = ifaces.nextElement()
-                if (!nif.isUp || nif.isLoopback) continue
-                val name = nif.name.lowercase()
-                if (name.startsWith("tun") || name.startsWith("dummy")) continue
-                val addrs = nif.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        if (ip.startsWith("10.200.200.") || ip.startsWith("169.254.")) continue
-                        if (name.startsWith("ap") || name.startsWith("swlan") ||
-                            name.startsWith("rndis") || name.startsWith("usb") ||
-                            ip.startsWith("192.168.43.") || ip.startsWith("192.168.49.") ||
-                            ip.startsWith("192.168.137.")
-                        ) {
-                            hotspotIp = ip
-                        } else if (name.startsWith("wlan")) {
-                            wlanIp = ip
-                        } else if (fallbackIp == null) {
-                            fallbackIp = ip
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-
-        if (!hotspotIp.isNullOrEmpty()) return hotspotIp
-
-        // 2. Fallback via ConnectivityManager LinkProperties (works on Android 11-15 SELinux)
-        try {
-            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            for (net in cm.allNetworks) {
-                val lp = cm.getLinkProperties(net) ?: continue
-                for (la in lp.linkAddresses) {
-                    val addr = la.address
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        if (ip.startsWith("10.200.200.") || ip.startsWith("169.254.")) continue
-                        if (wlanIp == null) wlanIp = ip
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-
-        return wlanIp ?: fallbackIp ?: "192.168.43.1"
     }
 
     private fun copyUriToCache(uri: Uri): String? {
