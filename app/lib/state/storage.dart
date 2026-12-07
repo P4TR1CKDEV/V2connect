@@ -7,6 +7,9 @@ import '../core_bridge/models.dart';
 /// (`%APPDATA%\V2connect\state.json` on Windows, `~/.config/v2connect/state.json` on Linux).
 class AppStorage {
   static File _stateFile() {
+    if (Platform.isAndroid) {
+      return File('/data/user/0/com.v2connect.v2connect/files/state.json');
+    }
     String baseDir;
     if (Platform.isWindows) {
       baseDir = Platform.environment['APPDATA'] ?? Directory.current.path;

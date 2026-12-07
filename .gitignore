@@ -25,6 +25,9 @@ third_party/wintun/
 dist/
 *.apk
 *.syso
+*.jks
+*.keystore
+app/android/key.properties
 scripts/packager/payload.zip
 app/android/app/src/main/jniLibs/
 

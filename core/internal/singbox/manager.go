@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -104,6 +106,12 @@ func BuildConfigJSON(profile config.Profile, settings config.RuntimeSettings) ([
 			"level":     "info",
 			"timestamp": false,
 		},
+		"experimental": map[string]any{
+			"cache_file": map[string]any{
+				"enabled": true,
+				"path":    writableCacheFilePath(),
+			},
+		},
 		"dns":      dnsCfg,
 		"inbounds": inbounds,
 		"outbounds": []map[string]any{
@@ -129,6 +137,12 @@ func BuildTUNBridgeJSON(localSOCKSHost string, localSOCKSPort int, settings conf
 		"log": map[string]any{
 			"level":     "info",
 			"timestamp": false,
+		},
+		"experimental": map[string]any{
+			"cache_file": map[string]any{
+				"enabled": true,
+				"path":    writableCacheFilePath(),
+			},
 		},
 		"dns":      buildDNS(config.Profile{}, settings),
 		"inbounds": []map[string]any{tunInbound},
@@ -168,6 +182,16 @@ func StartWithHooks(rawJSON []byte, hooks Hooks) (*Instance, error) {
 	if err := sbjson.UnmarshalContext(ctx, rawJSON, &opts); err != nil {
 		cancel()
 		return nil, fmt.Errorf("parse sing-box options: %w", err)
+	}
+	// Ensure cache_file never tries to open relative "cache.db" on Android's read-only "/" root.
+	if opts.Experimental == nil {
+		opts.Experimental = &option.ExperimentalOptions{}
+	}
+	if opts.Experimental.CacheFile == nil {
+		opts.Experimental.CacheFile = &option.CacheFileOptions{}
+	}
+	if opts.Experimental.CacheFile.Path == "" {
+		opts.Experimental.CacheFile.Path = writableCacheFilePath()
 	}
 
 	boxOpts := box.Options{
@@ -287,6 +311,22 @@ func (t *trafficTracker) RoutedPacketConnection(_ context.Context, conn N.Packet
 
 func (t *trafficTracker) RoutedFlow(_ context.Context, _ adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) tun.FlowTracker {
 	return nil
+}
+
+func writableCacheFilePath() string {
+	if runtime.GOOS == "android" {
+		const androidCache = "/data/user/0/com.v2connect.v2connect/cache"
+		if err := os.MkdirAll(androidCache, 0o755); err == nil {
+			return filepath.Join(androidCache, "singbox-cache.db")
+		}
+	}
+	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+		v2dir := filepath.Join(dir, "V2connect")
+		if err := os.MkdirAll(v2dir, 0o755); err == nil {
+			return filepath.Join(v2dir, "singbox-cache.db")
+		}
+	}
+	return filepath.Join(os.TempDir(), "v2connect-singbox-cache.db")
 }
 
 // RawConfig returns the generated JSON for debugging/logging.
