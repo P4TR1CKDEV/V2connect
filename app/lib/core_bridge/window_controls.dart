@@ -207,6 +207,16 @@ class WindowControls {
     }
   }
 
+  /// Android-only: queries the phone's real Hotspot / Wi-Fi IPv4 address for proxy tethering.
+  static Future<String> getAndroidShareIP() async {
+    if (!Platform.isAndroid) return '';
+    try {
+      final ip = await _androidChannel.invokeMethod<String>('getDeviceIPv4');
+      if (ip != null && ip.trim().isNotEmpty) return ip.trim();
+    } catch (_) {}
+    return '192.168.43.1';
+  }
+
   static Future<void> close() async {
     if (!isDesktopBorderless) return;
     try {

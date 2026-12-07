@@ -70,7 +70,7 @@ func New() *Engine {
 
 func (e *Engine) singboxHooks() singbox.Hooks {
 	return singbox.Hooks{
-		LogFn: e.logger.Log,
+		// Keep sing-box internal per-connection logs silent; only track live byte counters.
 		OnUpload: func(n int64) {
 			if n > 0 {
 				e.counter.UploadBytes.Add(uint64(n))
@@ -125,8 +125,9 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 	e.lastDownBytes = 0
 	e.upSpeedBps.Store(0)
 	e.downSpeedBps.Store(0)
+	e.logger.SetQuiet(false)
 
-	e.logger.Info("CORE", "Starting profile %q [%s] in %s mode...", profile.Name, profile.Protocol, settings.Mode)
+	e.logger.Info("CORE", "Connecting %q [%s]...", profile.Name, profile.Protocol)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	httpListen := net.JoinHostPort(settings.ListenAddr, strconv.Itoa(settings.HTTPPort))
@@ -150,8 +151,7 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 			e.failLocked(err)
 			return err
 		}
-		e.logger.Info("SINGBOX", "Native %s core active (HTTP=%s | SOCKS=%s)", profile.Protocol, httpListen, socksListen)
-		if settings.Mode == config.ModeTUN {
+		if settings.Mode == config.ModeTUN && runtime.GOOS != "android" {
 			e.logger.Info("TUN", "Native Wintun adapter %q active (MTU %d)", settings.TUNName, settings.TUNMTU)
 		}
 	} else {
@@ -186,7 +186,7 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 				}
 				tunJSON, bErr := singbox.BuildTUNBridgeJSON(sh, sp, settings)
 				if bErr == nil {
-					inst, sErr := singbox.StartWithHooks(tunJSON, singbox.Hooks{LogFn: e.logger.Log})
+					inst, sErr := singbox.StartWithHooks(tunJSON, singbox.Hooks{})
 					if sErr != nil {
 						e.logger.Warn("TUN", "Wintun TUN startup failed (run as Administrator for TUN): %v", sErr)
 					} else {
@@ -198,7 +198,7 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 		}
 	}
 
-	// Activate Windows WinINET System Proxy if requested.
+	// Activate OS System Proxy if requested (Windows WinINET / Linux gsettings; no-op on Android).
 	if settings.Mode == config.ModeSystemProxy {
 		if err := sysproxy.Enable(httpListen, settings.BypassLAN); err != nil {
 			if sbInst != nil {
@@ -214,7 +214,11 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 			e.failLocked(err)
 			return err
 		}
-		e.logger.Info("SYSPROXY", "Windows System Proxy enabled -> %s", httpListen)
+		if runtime.GOOS == "windows" {
+			e.logger.Info("SYSPROXY", "Windows System Proxy enabled -> %s", httpListen)
+		} else if runtime.GOOS == "android" {
+			e.logger.Info("VPN", "Android VPN active -> %s", httpListen)
+		}
 	}
 
 	startupMs := time.Since(startTime).Milliseconds()
@@ -235,7 +239,6 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 		HTTPListen:     httpListen,
 		SOCKSListen:    socksListen,
 	}
-	e.logger.Info("CORE", "Connected in %d ms (HTTP=%s, SOCKS5=%s)", startupMs, httpListen, socksListen)
 	e.mu.Unlock()
 
 	go e.runSpeedTicker(ctx)
@@ -290,13 +293,12 @@ func (e *Engine) Stop() {
 	}
 	e.upSpeedBps.Store(0)
 	e.downSpeedBps.Store(0)
+	e.logger.SetQuiet(false)
 	e.mu.Unlock()
 
 	if mode == config.ModeSystemProxy {
 		if err := sysproxy.Disable(); err != nil {
-			e.logger.Warn("SYSPROXY", "Failed to restore Windows System Proxy: %v", err)
-		} else {
-			e.logger.Info("SYSPROXY", "Windows System Proxy restored")
+			e.logger.Warn("SYSPROXY", "Failed to restore system proxy: %v", err)
 		}
 	}
 	if cancel != nil {
@@ -311,7 +313,7 @@ func (e *Engine) Stop() {
 	if cleanup != nil {
 		cleanup()
 	}
-	e.logger.Info("CORE", "Disconnected cleanly")
+	e.logger.ForceLog("INFO", "CORE", "Disconnected cleanly")
 }
 
 func (e *Engine) Status() config.EngineStatus {
@@ -405,11 +407,13 @@ func (e *Engine) runAsyncPing(ctx context.Context, _ string, probeURL string) {
 	ms, err := e.MeasurePing(pingCtx, probeURL)
 	if err != nil {
 		if ctx.Err() == nil {
-			e.logger.Warn("PING", "Async connectivity check failed: %v", err)
+			e.logger.Warn("CORE", "Server handshake/ping failed: %v", err)
 		}
 		return
 	}
-	e.logger.Info("PING", "Verified tunnel latency: %d ms", ms)
+	e.logger.ForceLog("CONNECTED", "STATUS", "Config Connected (%d ms)", ms)
+	// Stop emitting routine logs until disconnect or network cut.
+	e.logger.SetQuiet(true)
 }
 
 func ipSnapshotKey() string {
@@ -446,7 +450,8 @@ func (e *Engine) runWatchdog(ctx context.Context, gen uint64, profile config.Pro
 			curIPs := ipSnapshotKey()
 			if curIPs != "" && curIPs != lastIPs {
 				lastIPs = curIPs
-				e.logger.Warn("WATCHDOG", "Network change detected (IPs: %s) — refreshing tunnel...", curIPs)
+				e.logger.SetQuiet(false)
+				e.logger.ForceLog("WARN", "WATCHDOG", "Network change detected — reconnecting...")
 				if sb != nil && singbox.SupportsProtocol(profile.Protocol) {
 					sb.ResetNetwork()
 					go e.runAsyncPing(ctx, "", settings.AsyncPingURL)
@@ -488,7 +493,8 @@ func (e *Engine) runWatchdog(ctx context.Context, gen uint64, profile config.Pro
 
 			consecutiveFails++
 			if consecutiveFails >= 2 {
-				e.logger.Warn("WATCHDOG", "Tunnel unresponsive (%v) — auto-reconnecting in %s...", err, backoff)
+				e.logger.SetQuiet(false)
+				e.logger.ForceLog("WARN", "WATCHDOG", "Network cut / tunnel dropped — reconnecting in %s...", backoff)
 				select {
 				case <-ctx.Done():
 					return

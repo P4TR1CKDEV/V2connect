@@ -58,6 +58,7 @@ class AppController extends ChangeNotifier {
   int _liveBannerTick = 0;
   bool startWithWindows = false;
   bool isElevated = false;
+  String androidShareIP = '192.168.43.1';
 
   int selectedProfileIndex = -1;
   Timer? _pollTimer;
@@ -106,6 +107,8 @@ class AppController extends ChangeNotifier {
           isElevated = v;
           notifyListeners();
         }));
+      } else if (Platform.isAndroid) {
+        unawaited(refreshAndroidShareIP());
       }
       _startPolling();
       _syncTray(force: true);
@@ -747,6 +750,47 @@ class AppController extends ChangeNotifier {
         httpPort: settings.httpPort,
         socksPort: settings.socksPort,
       );
+
+  /// Android-only: refreshes the phone's sharing IPv4 (Hotspot / Wi-Fi).
+  Future<void> refreshAndroidShareIP() async {
+    if (!Platform.isAndroid) return;
+    final ip = await WindowControls.getAndroidShareIP();
+    if (ip.isNotEmpty) {
+      androidShareIP = ip;
+      notifyListeners();
+    }
+  }
+
+  /// Android-only: toggles Network Tethering proxy sharing on port 8089 (`IP:8089`).
+  Future<void> setAndroidTethering(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    settings.listenAddr = enabled ? '0.0.0.0' : '127.0.0.1';
+    if (enabled) {
+      settings.httpPort = 8089;
+    }
+    _persist();
+    if (enabled) {
+      await refreshAndroidShareIP();
+    }
+    // If tunnel is currently active, rebind cleanly to the new listen address & port 8089.
+    final b = _bridge;
+    if (b != null && status.isConnected && activeProfile != null && !activeProfile!.isLockedVC) {
+      try {
+        b.stop();
+        status = b.start(activeProfile!, settings);
+        if (status.isConnected) {
+          unawaited(WindowControls.startAndroidVpn(
+            profileName: activeProfile!.name,
+            httpPort: settings.httpPort,
+            socksPort: settings.socksPort,
+          ));
+        }
+      } catch (e) {
+        lastActionError = e.toString().replaceFirst('Exception: ', '');
+      }
+    }
+    notifyListeners();
+  }
 
   void toggleBypassApp(String exeName) {
     final name = exeName.trim();

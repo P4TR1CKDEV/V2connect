@@ -103,7 +103,8 @@ func BuildConfigJSON(profile config.Profile, settings config.RuntimeSettings) ([
 
 	cfg := map[string]any{
 		"log": map[string]any{
-			"level":     "info",
+			"disabled":  true,
+			"level":     "fatal",
 			"timestamp": false,
 		},
 		"experimental": map[string]any{
@@ -135,7 +136,8 @@ func BuildTUNBridgeJSON(localSOCKSHost string, localSOCKSPort int, settings conf
 	tunInbound := buildTUNInbound(settings)
 	cfg := map[string]any{
 		"log": map[string]any{
-			"level":     "info",
+			"disabled":  true,
+			"level":     "fatal",
 			"timestamp": false,
 		},
 		"experimental": map[string]any{

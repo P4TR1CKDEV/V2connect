@@ -105,9 +105,10 @@ class _SettingsViewState extends State<SettingsView> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 84),
             children: [
-              // Tunnel Mode Card
-              _SectionCard(
-                title: 'TUNNEL MODE',
+              // Tunnel Mode Card (Desktop only; Android always uses native VpnService)
+              if (!Platform.isAndroid)
+                _SectionCard(
+                  title: 'TUNNEL MODE',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -164,6 +165,10 @@ class _SettingsViewState extends State<SettingsView> {
               if (Platform.isWindows) ...[
                 const SizedBox(height: 10),
                 _buildWindowsHotspotCard(context, c, cs),
+              ],
+              if (Platform.isAndroid) ...[
+                const SizedBox(height: 10),
+                _buildAndroidTetheringCard(context, c, cs),
               ],
               const SizedBox(height: 10),
 
@@ -256,69 +261,71 @@ class _SettingsViewState extends State<SettingsView> {
               ),
               const SizedBox(height: 10),
 
-              // LAN Share + DNS + IPv6
+              // LAN Share + DNS + IPv6 (desktop shows full LAN Share & ports; Android uses Network Tethering card above)
               _SectionCard(
-                title: 'LAN SHARE & DNS',
+                title: Platform.isAndroid ? 'DNS & NETWORK' : 'LAN SHARE & DNS',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: const Text('LAN / Wi-Fi Proxy Share', style: TextStyle(fontSize: 13)),
-                      subtitle: Text(
-                        c.isLanShareEnabled
-                            ? '0.0.0.0 (HTTP ${c.settings.httpPort} / SOCKS ${c.settings.socksPort})'
-                            : '127.0.0.1 localhost only',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      value: c.isLanShareEnabled,
-                      onChanged: (v) => c.setRoutingSettings(lanShare: v),
-                    ),
-                    if (c.isLanShareEnabled && c.localIPs.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: SelectableText(
-                          c.localIPs
-                              .map((ip) => '$ip:${c.settings.httpPort} (HTTP) | :${c.settings.socksPort} (SOCKS)')
-                              .join('\n'),
-                          style: TextStyle(
-                            fontFamily: 'Consolas',
-                            fontSize: 11,
-                            color: cs.primary,
-                          ),
+                    if (!Platform.isAndroid) ...[
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: const Text('LAN / Wi-Fi Proxy Share', style: TextStyle(fontSize: 13)),
+                        subtitle: Text(
+                          c.isLanShareEnabled
+                              ? '0.0.0.0 (HTTP ${c.settings.httpPort} / SOCKS ${c.settings.socksPort})'
+                              : '127.0.0.1 localhost only',
+                          style: const TextStyle(fontSize: 11),
                         ),
+                        value: c.isLanShareEnabled,
+                        onChanged: (v) => c.setRoutingSettings(lanShare: v),
                       ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _httpPortCtrl,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(fontSize: 12.5, fontFamily: 'Consolas'),
-                            decoration: const InputDecoration(
-                              labelText: 'HTTP Port',
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                      if (c.isLanShareEnabled && c.localIPs.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: SelectableText(
+                            c.localIPs
+                                .map((ip) => '$ip:${c.settings.httpPort} (HTTP) | :${c.settings.socksPort} (SOCKS)')
+                                .join('\n'),
+                            style: TextStyle(
+                              fontFamily: 'Consolas',
+                              fontSize: 11,
+                              color: cs.primary,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _socksPortCtrl,
-                            keyboardType: TextInputType.number,
-                            style: const TextStyle(fontSize: 12.5, fontFamily: 'Consolas'),
-                            decoration: const InputDecoration(
-                              labelText: 'SOCKS5 Port',
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _httpPortCtrl,
+                              keyboardType: TextInputType.number,
+                              style: const TextStyle(fontSize: 12.5, fontFamily: 'Consolas'),
+                              decoration: const InputDecoration(
+                                labelText: 'HTTP Port',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _socksPortCtrl,
+                              keyboardType: TextInputType.number,
+                              style: const TextStyle(fontSize: 12.5, fontFamily: 'Consolas'),
+                              decoration: const InputDecoration(
+                                labelText: 'SOCKS5 Port',
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       children: [
                         Expanded(
@@ -362,9 +369,10 @@ class _SettingsViewState extends State<SettingsView> {
               ),
               const SizedBox(height: 10),
 
-              // Per-App Split Tunneling
-              _SectionCard(
-                title: 'SPLIT TUNNELING (BYPASS .EXE)',
+              // Per-App Split Tunneling (Desktop only)
+              if (!Platform.isAndroid) ...[
+                _SectionCard(
+                  title: 'SPLIT TUNNELING (BYPASS .EXE)',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -444,8 +452,9 @@ class _SettingsViewState extends State<SettingsView> {
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 10),
+                ),
+                const SizedBox(height: 10),
+              ],
 
               // Device HWID & Windows .vc File Association Card
               _SectionCard(
@@ -480,31 +489,33 @@ class _SettingsViewState extends State<SettingsView> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: c.isCoreReady
-                            ? () {
-                                try {
-                                  c.registerVCFileAssociation();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      duration: Duration(seconds: 2),
-                                      content: Text('Associated .vc files with V2connect on Windows!'),
-                                    ),
-                                  );
-                                } catch (e) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('Failed: $e')),
-                                  );
+                    if (Platform.isWindows) ...[
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: c.isCoreReady
+                              ? () {
+                                  try {
+                                    c.registerVCFileAssociation();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        duration: Duration(seconds: 2),
+                                        content: Text('Associated .vc files with V2connect on Windows!'),
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('Failed: $e')),
+                                    );
+                                  }
                                 }
-                              }
-                            : null,
-                        icon: const Icon(Icons.description_outlined, size: 16),
-                        label: const Text('Associate .vc Files with Windows'),
+                              : null,
+                          icon: const Icon(Icons.description_outlined, size: 16),
+                          label: const Text('Associate .vc Files with Windows'),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -512,6 +523,85 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildAndroidTetheringCard(
+    BuildContext context,
+    AppController c,
+    ColorScheme cs,
+  ) {
+    final enabled = c.isLanShareEnabled;
+    final shareAddr = '${c.androidShareIP}:8089';
+
+    return _SectionCard(
+      title: 'NETWORK TETHERING',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text(
+              'Network Tethering',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              enabled ? 'Proxy sharing active on port 8089' : 'Off',
+              style: const TextStyle(fontSize: 11),
+            ),
+            value: enabled,
+            onChanged: (v) => c.setAndroidTethering(v),
+          ),
+          if (enabled) ...[
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cs.primary.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      shareAddr,
+                      style: TextStyle(
+                        fontFamily: 'Consolas',
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: cs.primary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh IP',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    onPressed: c.refreshAndroidShareIP,
+                  ),
+                  IconButton(
+                    tooltip: 'Copy',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.copy_rounded, size: 18, color: cs.primary),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: shareAddr));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 1),
+                          content: Text('Copied $shareAddr'),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

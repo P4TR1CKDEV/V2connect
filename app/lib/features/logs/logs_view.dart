@@ -23,8 +23,11 @@ class _LogsViewState extends State<LogsView> {
     final allLogs = controller.logs;
     final logs = _levelFilter == 'ALL'
         ? allLogs
-        : allLogs.where((e) => e.level == _levelFilter).toList();
+        : _levelFilter == 'INFO'
+            ? allLogs.where((e) => e.level == 'INFO' || e.level == 'CONNECTED').toList()
+            : allLogs.where((e) => e.level == _levelFilter).toList();
     final divider = Theme.of(context).dividerColor;
+    final cs = Theme.of(context).colorScheme;
 
     return Column(
       children: [
@@ -130,7 +133,10 @@ class _LogsViewState extends State<LogsView> {
                   itemBuilder: (context, index) {
                     final e = logs[index];
                     final ts = e.timestamp.length >= 8 ? e.timestamp.substring(0, 8) : e.timestamp;
-                    return Padding(
+                    final isConfigConnected = e.level == 'CONNECTED';
+                    final purple = cs.primary;
+                    return Container(
+                      color: isConfigConnected ? purple.withValues(alpha: 0.12) : null,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       child: SelectableText.rich(
                         TextSpan(
@@ -148,10 +154,18 @@ class _LogsViewState extends State<LogsView> {
                               style: TextStyle(
                                 fontFamily: 'Consolas',
                                 fontWeight: FontWeight.w700,
-                                color: _levelColor(e.level),
+                                color: isConfigConnected ? purple : _levelColor(e.level),
                               ),
                             ),
-                            TextSpan(text: e.message),
+                            TextSpan(
+                              text: e.message,
+                              style: isConfigConnected
+                                  ? TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: purple,
+                                    )
+                                  : null,
+                            ),
                           ],
                         ),
                       ),
@@ -165,6 +179,8 @@ class _LogsViewState extends State<LogsView> {
 
   static Color _levelColor(String level) {
     switch (level) {
+      case 'CONNECTED':
+        return const Color(0xFF8B5CF6);
       case 'ERROR':
         return const Color(0xFFEF4444);
       case 'WARN':

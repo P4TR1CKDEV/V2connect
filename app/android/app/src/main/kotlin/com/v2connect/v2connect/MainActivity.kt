@@ -2,8 +2,10 @@ package com.v2connect.v2connect
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -13,6 +15,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -96,6 +100,9 @@ class MainActivity : FlutterActivity() {
                     }
                     startActivityForResult(pick, REQ_PICK_VC)
                 }
+                "getDeviceIPv4" -> {
+                    result.success(detectShareIPv4())
+                }
                 else -> result.notImplemented()
             }
         }
@@ -139,6 +146,64 @@ class MainActivity : FlutterActivity() {
             pendingPickResult?.success(path)
             pendingPickResult = null
         }
+    }
+
+    private fun detectShareIPv4(): String {
+        var hotspotIp: String? = null
+        var wlanIp: String? = null
+        var fallbackIp: String? = null
+
+        // 1. Inspect network interfaces (catches Android Hotspot ap0/swlan0/wlan1/rndis0)
+        try {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val name = nif.name.lowercase()
+                if (name.startsWith("tun") || name.startsWith("dummy")) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("10.200.200.") || ip.startsWith("169.254.")) continue
+                        if (name.startsWith("ap") || name.startsWith("swlan") ||
+                            name.startsWith("rndis") || name.startsWith("usb") ||
+                            ip.startsWith("192.168.43.") || ip.startsWith("192.168.49.") ||
+                            ip.startsWith("192.168.137.")
+                        ) {
+                            hotspotIp = ip
+                        } else if (name.startsWith("wlan")) {
+                            wlanIp = ip
+                        } else if (fallbackIp == null) {
+                            fallbackIp = ip
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (!hotspotIp.isNullOrEmpty()) return hotspotIp
+
+        // 2. Fallback via ConnectivityManager LinkProperties (works on Android 11-15 SELinux)
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            for (net in cm.allNetworks) {
+                val lp = cm.getLinkProperties(net) ?: continue
+                for (la in lp.linkAddresses) {
+                    val addr = la.address
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("10.200.200.") || ip.startsWith("169.254.")) continue
+                        if (wlanIp == null) wlanIp = ip
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        return wlanIp ?: fallbackIp ?: "192.168.43.1"
     }
 
     private fun copyUriToCache(uri: Uri): String? {

@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -10,7 +11,7 @@ import (
 type LogEntry struct {
 	Seq       uint64 `json:"seq"`
 	Timestamp string `json:"timestamp"`
-	Level     string `json:"level"` // "INFO", "WARN", "ERROR", "DEBUG"
+	Level     string `json:"level"` // "CONNECTED", "INFO", "WARN", "ERROR", "DEBUG"
 	Tag       string `json:"tag"`
 	Message   string `json:"message"`
 }
@@ -21,6 +22,7 @@ type RingLogger struct {
 	entries []LogEntry
 	maxSize int
 	nextSeq uint64
+	quiet   atomic.Bool
 }
 
 func NewRingLogger(maxSize int) *RingLogger {
@@ -33,7 +35,25 @@ func NewRingLogger(maxSize int) *RingLogger {
 	}
 }
 
+// SetQuiet suppresses routine log lines after a connection succeeds until
+// a disconnect or network cut clears quiet mode.
+func (l *RingLogger) SetQuiet(q bool) {
+	l.quiet.Store(q)
+}
+
 func (l *RingLogger) Log(level, tag, format string, args ...any) {
+	if l.quiet.Load() {
+		return
+	}
+	l.forceLog(level, tag, format, args...)
+}
+
+// ForceLog writes an entry even if quiet mode is active (used for disconnect / network cut).
+func (l *RingLogger) ForceLog(level, tag, format string, args ...any) {
+	l.forceLog(level, tag, format, args...)
+}
+
+func (l *RingLogger) forceLog(level, tag, format string, args ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
