@@ -1,0 +1,3 @@
+-keep class com.v2connect.v2connect.** { *; }
+-keep class io.flutter.** { *; }
+-dontwarn io.flutter.**

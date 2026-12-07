@@ -22,9 +22,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Compress native .so libraries (libv2core.so, libflutter.so, libapp.so) inside the APK
+    // (~65-70% smaller APK download size).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
