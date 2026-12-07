@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -175,8 +176,9 @@ func (e *Engine) Start(profile config.Profile, settings config.RuntimeSettings) 
 		httpListen = lp.HTTPAddr()
 		socksListen = lp.SOCKSAddr()
 
-		// Bridge full Windows Wintun TUN directly to our in-memory local SOCKS5 listener.
-		if settings.Mode == config.ModeTUN {
+		// Bridge full Windows/Linux TUN directly to our in-memory local SOCKS5 listener.
+		// On Android, V2ConnectVpnService handles device routing without root /dev/net/tun.
+		if settings.Mode == config.ModeTUN && runtime.GOOS != "android" {
 			sh, sp, err := singbox.ParseHostPort(socksListen)
 			if err == nil {
 				if sh == "0.0.0.0" {

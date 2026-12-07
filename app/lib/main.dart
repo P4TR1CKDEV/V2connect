@@ -251,21 +251,30 @@ class _V2ConnectShellState extends State<V2ConnectShell> {
       SettingsView(controller: c),
     ];
 
+    final isDesktop = WindowControls.isDesktopBorderless;
+
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          border: Border.all(color: Theme.of(context).dividerColor, width: 1),
-        ),
-        child: Column(
-          children: [
-            // Custom Borderless Draggable Title Bar (with Minimize & Close inside)
-            _CustomTitleBar(
-              isDark: isDark,
-              isConnected: isConnected,
-              onMinimize: WindowControls.minimize,
-              onClose: _handleClose,
-            ),
-            Divider(height: 1, thickness: 1, color: Theme.of(context).dividerColor),
+      body: SafeArea(
+        top: !isDesktop,
+        bottom: !isDesktop,
+        child: Container(
+          decoration: isDesktop
+              ? BoxDecoration(
+                  border: Border.all(color: Theme.of(context).dividerColor, width: 1),
+                )
+              : null,
+          child: Column(
+            children: [
+              // Custom Borderless Draggable Title Bar (Windows desktop only)
+              if (isDesktop) ...[
+                _CustomTitleBar(
+                  isDark: isDark,
+                  isConnected: isConnected,
+                  onMinimize: WindowControls.minimize,
+                  onClose: _handleClose,
+                ),
+                Divider(height: 1, thickness: 1, color: Theme.of(context).dividerColor),
+              ],
 
             // NetMod-style Slim Left Icon Rail + Active Workspace + Floating Play FAB
             Expanded(
@@ -323,6 +332,7 @@ class _V2ConnectShellState extends State<V2ConnectShell> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

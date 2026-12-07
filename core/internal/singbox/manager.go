@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -110,7 +111,7 @@ func BuildConfigJSON(profile config.Profile, settings config.RuntimeSettings) ([
 			{"type": "direct", "tag": "direct"},
 		},
 		"route": map[string]any{
-			"auto_detect_interface":   true,
+			"auto_detect_interface":   runtime.GOOS != "android",
 			"default_domain_resolver": "local-dns",
 			"final":                   finalOutbound,
 			"rules":                   rules,
@@ -142,7 +143,7 @@ func BuildTUNBridgeJSON(localSOCKSHost string, localSOCKSPort int, settings conf
 			{"type": "direct", "tag": "direct"},
 		},
 		"route": map[string]any{
-			"auto_detect_interface": true,
+			"auto_detect_interface": runtime.GOOS != "android",
 			"final":                 "proxy",
 			"rules": []map[string]any{
 				{"protocol": "dns", "action": "hijack-dns"},
@@ -328,7 +329,7 @@ func buildInbounds(settings config.RuntimeSettings) []map[string]any {
 			"listen_port": settings.SOCKSPort,
 		},
 	}
-	if settings.Mode == config.ModeTUN {
+	if settings.Mode == config.ModeTUN && runtime.GOOS != "android" {
 		inbounds = append(inbounds, buildTUNInbound(settings))
 	}
 	return inbounds
@@ -377,6 +378,18 @@ func buildDNS(profile config.Profile, settings config.RuntimeSettings) map[strin
 			"server": "local-dns",
 		})
 	}
+	localDNS := map[string]any{
+		"type": "local",
+		"tag":  "local-dns",
+	}
+	// Android does not have /etc/resolv.conf; use direct UDP resolver for bootstrap lookups.
+	if runtime.GOOS == "android" {
+		localDNS = map[string]any{
+			"type":   "udp",
+			"tag":    "local-dns",
+			"server": "8.8.8.8",
+		}
+	}
 	cfg := map[string]any{
 		"strategy": strategy,
 		"servers": []map[string]any{
@@ -386,10 +399,7 @@ func buildDNS(profile config.Profile, settings config.RuntimeSettings) map[strin
 				"server": remote,
 				"detour": "proxy",
 			},
-			{
-				"type": "local",
-				"tag":  "local-dns",
-			},
+			localDNS,
 		},
 		"final": "remote-dns",
 	}

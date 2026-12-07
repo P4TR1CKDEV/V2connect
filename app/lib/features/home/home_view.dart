@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -794,11 +795,14 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
-  static String _modeShort(String m) => switch (m) {
-        'system_proxy' => 'Sys Proxy',
-        'tun' => 'TUN',
-        _ => 'Local',
-      };
+  static String _modeShort(String m) {
+    if (Platform.isAndroid) return 'Android VPN';
+    return switch (m) {
+      'system_proxy' => 'Sys Proxy',
+      'tun' => 'TUN',
+      _ => 'Local',
+    };
+  }
 
   static String _fmt(int bytes) {
     if (bytes < 1024) return '${bytes}B';
